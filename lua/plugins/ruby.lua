@@ -1,39 +1,3 @@
--- Ruby LSP command, resolved per project. A hardcoded
--- `cmd = { "bundle", "exec", "ruby-lsp" }` (the usual snippet) only works in
--- projects whose Gemfile includes the gem; everywhere else it fails with
--- "bundler: command not found: ruby-lsp" and no Ruby LSP ever starts, while the
--- Mason-installed binary is perfectly usable. Prefer the project's own version
--- only when the bundle actually pins it.
-local function ruby_lsp_cmd(dispatchers)
-  local root = vim.fn.getcwd()
-
-  local function mentions(path, needle)
-    if vim.fn.filereadable(path) == 0 then return false end
-    local ok, lines = pcall(vim.fn.readfile, path)
-    if not ok then return false end
-    for _, line in ipairs(lines) do
-      if line:find(needle, 1, true) then return true end
-    end
-    return false
-  end
-
-  local pinned = mentions(root .. "/Gemfile", "ruby-lsp") or mentions(root .. "/Gemfile.lock", "ruby-lsp")
-  local binstub = root .. "/bin/ruby-lsp"
-  local fallback = vim.fn.exepath "ruby-lsp"
-  if fallback == "" then fallback = "ruby-lsp" end
-
-  local cmd
-  if pinned and vim.fn.executable(binstub) == 1 then
-    cmd = { binstub }
-  elseif pinned then
-    cmd = { "bundle", "exec", "ruby-lsp" }
-  else
-    cmd = { fallback }
-  end
-
-  return vim.lsp.rpc.start(cmd, dispatchers)
-end
-
 return {
   {
     "williamboman/mason-lspconfig.nvim",
@@ -88,8 +52,8 @@ return {
     config = {
       ruby_lsp = {
         -- resolved per project: project binstub / bundle exec when the Gemfile
-        -- pins ruby-lsp, Mason's binary otherwise (see `ruby_lsp_cmd` above).
-        cmd = ruby_lsp_cmd,
+        -- pins ruby-lsp, the ruby-lsp on PATH otherwise (lua/user/ruby_lsp.lua).
+        cmd = require("user.ruby_lsp").rpc,
         settings = {
           formatter = "rubocop",
         },
