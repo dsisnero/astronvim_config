@@ -63,10 +63,50 @@ local function default_program(root)
   end
 end
 
+---Build the buffer's own .cr file with debug info.
+---
+---Shard targets are not the only way to have a program: the bubbletea examples
+---are one file per binary with no targets declared (their Makefile builds
+---src/*.cr into build/*), so a shard-target-only launcher cannot debug them.
+---Returns the output path, or nil plus an error.
+local function build_file(root)
+  local file = vim.api.nvim_buf_get_name(0)
+  if file == "" or vim.fn.filereadable(file) == 0 then
+    return nil, "the buffer has no file on disk"
+  end
+  -- follow the project's own convention: build/ when it exists (examples),
+  -- bin/ otherwise
+  local out_dir = (vim.fn.isdirectory(root .. "/build") == 1) and (root .. "/build") or (root .. "/bin")
+  vim.fn.mkdir(out_dir, "p")
+  local out = out_dir .. "/" .. vim.fn.fnamemodify(file, ":t:r")
+  local result = vim.system({ "crystal", "build", "--debug", file, "-o", out }, { cwd = root, text = true }):wait()
+  if result.code ~= 0 then
+    return nil, (result.stderr or "") .. (result.stdout or "")
+  end
+  return out
+end
+
 function M.setup()
   local dap = require "dap"
 
   dap.configurations.crystal = {
+    {
+      type = "codelldb",
+      request = "launch",
+      name = "Launch (build this file)",
+      cwd = "${workspaceFolder}",
+      stopOnEntry = false,
+      initCommands = init_commands(),
+      program = function()
+        local root = vim.fs.root(0, { "shard.yml", "shard.lock" }) or vim.fn.getcwd()
+        local built, output = build_file(root)
+        if not built then
+          vim.notify("crystal build failed:\n" .. tostring(output), vim.log.levels.ERROR)
+          return nil
+        end
+        return built
+      end,
+    },
     {
       type = "codelldb",
       request = "launch",
